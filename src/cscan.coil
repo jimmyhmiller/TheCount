@@ -8,7 +8,7 @@
 ;;; Fused physical-line and syntax traversal for non-nesting C-style languages.
 ;;; Vectors contain only candidate positions; delimiter recognition still checks
 ;;; the original bytes, including pairs split across vector boundaries.
-(defn count-c-events [(spec (ptr lang/LangSpec)) (bytes (slice u8))]
+(defn count-c-events [(spec (ptr lang/LangSpec)) (bytes String)]
   (-> counter/Counts)
   (let [data (data bytes)
         len (len bytes)

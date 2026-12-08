@@ -21,7 +21,7 @@
   (assert (ignore/glob-match "a/**/b" "a/x/y/b"))
   (assert (ignore/glob-match "docs/**" "docs/a/b.md")))
 
-(defn rules-of [(src (slice u8))]
+(defn rules-of [(src String)]
   (-> (ptr (arraylist/ArrayList ignore/IgnoreCtx)))
   (let [a (alloc/malloc-allocator)
         ctxs

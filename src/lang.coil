@@ -7,21 +7,21 @@
 (import "thecount.util" :as util)
 
 ;;; One block-comment delimiter pair, e.g. "/*" and "*/".
-(defstruct BlockPair [(bstart (slice u8)) (bend (slice u8))])
+(defstruct BlockPair [(bstart String) (bend String)])
 
 ;;; Everything the counter needs to know about a language.
 ;;; quotes: each byte is a single-char string delimiter (' " `).
 ;;; multi-quotes: multi-char string delimiters that may span lines (Python """).
 (defstruct LangSpec
-  [(name (slice u8))
-   (line-comments (slice (slice u8)))
+  [(name String)
+   (line-comments (slice String))
    (blocks (slice BlockPair))
    (nested bool)
-   (quotes (slice u8))
-   (multiline-quote-chars (slice u8))
+   (quotes String)
+   (multiline-quote-chars String)
    (single-scalar-char-literals bool)
    (shell-heredocs bool)
-   (multi-quotes (slice (slice u8)))
+   (multi-quotes (slice String))
    (classes (ptr u8))])  ; 256-entry byte-class table, see rebuild-classes!
 
 (const CLS-PLAIN 0)
@@ -31,15 +31,15 @@
 (const CLS-HOT 3)  ; byte can start a comment/string token: leave the fast path
 
 ;;; Split s on runs of spaces into freshly allocated token slices (views into s).
-(defn split-tokens [(a (dyn alloc/Allocator)) (s (slice u8))]
-  (-> (slice (slice u8)))
+(defn split-tokens [(a (dyn alloc/Allocator)) (s String)]
+  (-> (slice String))
   (let [pieces (str/split a s " ")
         n (len pieces)
         (mut count) 0]
     (for piece (iter pieces)
       (when (> (len piece) 0)
         (set! (mut count) (+ count 1))))
-    (let [out (util/must-alloc [(slice u8)] a count)
+    (let [out (util/must-alloc [String] a count)
           (mut w) 0]
       (for piece (iter pieces)
         (when (> (len piece) 0)
@@ -49,7 +49,7 @@
 
 ;;; Parse "START END START END ..." into block pairs. An odd trailing token is
 ;;; a configuration error and aborts with a message.
-(defn parse-blocks [(a (dyn alloc/Allocator)) (s (slice u8))]
+(defn parse-blocks [(a (dyn alloc/Allocator)) (s String)]
   (-> (slice BlockPair))
   (let [toks (split-tokens a s)
         n (len toks)]
@@ -74,12 +74,12 @@
 ;;;   quotes: "\"'"         each BYTE is a single-char string delimiter
 ;;;   mqs:    "\"\"\" '''"  multiline string delimiters
 (defn lang-from-strings [(a (dyn alloc/Allocator))
-                         (name (slice u8))
-                         (lcs (slice u8))
-                         (blocks (slice u8))
+                         (name String)
+                         (lcs String)
+                         (blocks String)
                          (nested bool)
-                         (quotes (slice u8))
-                         (mqs (slice u8))] (-> LangSpec)
+                         (quotes String)
+                         (mqs String)] (-> LangSpec)
   (let [(mut l)
           (util/zeroed-with LangSpec
                             (name name)
@@ -117,7 +117,7 @@
       (for mq (iter mqs)
         (set! (index t (cast i64 (get mq 0))) (cast u8 CLS-HOT))))
     (let [qs (.quotes (mut l))]
-      (for q (iter qs)
+      (for q (iter (bytes qs))
         (set! (index t (cast i64 q)) (cast u8 CLS-HOT))))
     (when (= (.shell-heredocs (mut l)) true)
       (set! (index t #\<) (cast u8 CLS-HOT))

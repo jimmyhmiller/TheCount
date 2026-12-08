@@ -30,13 +30,13 @@
   `(box! ~a (HashMap ~K ~V) (HashMap::new [~K ~V] ~a ~ops)))
 
 ;;; Last index containing a byte, or -1.
-(defn bytes-last-index-of :inline (Always) [(s (slice u8)) (needle u8)] (-> i64)
+(defn bytes-last-index-of :inline (Always) [(s String) (needle u8)] (-> i64)
   (let [(mut i) (- (len s) 1)]
     (while (and (>= i 0) (!= (get s i) needle))
       (set! (mut i) (- i 1)))
     i))
 
-(defn bytes-contains? :inline (Always) [(s (slice u8)) (needle u8)] (-> bool)
+(defn bytes-contains? :inline (Always) [(s String) (needle u8)] (-> bool)
   (let [n (len s)
         (mut i) 0]
     (while (and (< i n) (!= (get s i) needle))

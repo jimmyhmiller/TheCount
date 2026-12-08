@@ -56,13 +56,13 @@
            (os/_exit 70)
            0))))
 
-(defn require-thread [(operation (slice u8)) (status i32)] (-> i64)
+(defn require-thread [(operation String) (status i32)] (-> i64)
   (when (!= status 0)
     (println "thecount: thread {s} failed: {}" operation status)
     (os/_exit 70))
   0)
 
-(defn report-io-error [(operation (slice u8)) (error IoError)] (-> i64)
+(defn report-io-error [(operation String) (error IoError)] (-> i64)
   (match error
     (Errno [code] (println "thecount: {s} failed: errno {}" operation code))
     (OutOfMemory [] (println "thecount: {s} failed: out of memory" operation))
@@ -160,7 +160,7 @@
                         ;; so a large image or archive costs one read, not all.
                         (when (and (= sniffed false) (>= got BINARY-SNIFF))
                           (set! (mut sniffed) true)
-                          (when (binary? (slice::new (load (field rb p)) got))
+                          (when (binary? (cast String (slice::new (load (field rb p)) got)))
                             (set! (mut binary) true)
                             (set! (mut done) true)
                             0)
@@ -170,7 +170,7 @@
         (cond (= failed true) -1
               (= binary true) READ-BINARY
               (and (= sniffed false)
-                   (binary? (slice::new (load (field rb p)) got)))
+                   (binary? (cast String (slice::new (load (field rb p)) got))))
                 READ-BINARY
               :else got))))
 
@@ -195,10 +195,10 @@
 
 ;;; A walk item: a directory to walk (files empty), or a batch of
 ;;; already-filtered file basenames within dir `path` (files non-empty).
-(defstruct FileItem [(name (slice u8)) (spec-index i64)])
+(defstruct FileItem [(name String) (spec-index i64)])
 
 (defstruct DirItem
-  [(path (slice u8))
+  [(path String)
    (chain (ptr CtxNode))
    (files (slice FileItem))])
 
@@ -217,7 +217,7 @@
    (hidden bool)
    (use-ignore bool)  ; any ignore file is consulted (.gitignore or ignore-file)
    (gitignore bool)  ; .gitignore files are honored
-   (ignore-file (slice u8))  ; extra per-directory ignore file name, "" = none
+   (ignore-file String)  ; extra per-directory ignore file name, "" = none
    (excludes (ptr (arraylist/ArrayList (slice u8))))
    (timing bool)
    (io-ns (ptr i64))
@@ -229,7 +229,7 @@
   [(pool (ptr Pool)) (agg (ptr Agg)) (active-ns i64) (items i64)])
 
 (defn new-agg [(a (dyn alloc/Allocator))
-               (keyops (ptr hashmap/KeyOps))
+               (keyops (ptr (hashmap/KeyOps (slice u8))))
                (n-specs i64)
                (want-files bool)
                (want-dirs bool)
@@ -263,7 +263,7 @@
 
 ;;; NUL byte in the first BINARY-SNIFF bytes = binary, skip it (same heuristic
 ;;; as scc).
-(defn binary? [(data (slice u8))] (-> bool)
+(defn binary? [(data String)] (-> bool)
   (let [n (len data)
         lim (if (< n BINARY-SNIFF) n BINARY-SNIFF)]
     (< (counter/find-byte data 0 lim 0) lim)))
@@ -273,7 +273,7 @@
 ;;; subdirectories instead of collapsing everything under one "src" row.
 ;;; A "." root walks with an empty prefix, which lands on 0 by itself.
 (defn dir-base-len [(roots (ptr (arraylist/ArrayList (slice u8))))
-                    (dir (slice u8))] (-> i64)
+                    (dir String)] (-> i64)
   (let [n (len (load roots))
         dn (len dir)
         (mut best) 0]
@@ -284,7 +284,7 @@
           ;; a root matches only on a whole path component, so "srcX" is
           ;; never treated as living under the root "src"
           (let [bounded (if (= rn dn) true (= (cast i64 (get dir rn)) #\/))]
-            (when (and (= bounded true) (= (slice/subslice dir 0 rn) rt))
+            (when (and (= bounded true) (= (String::sub dir 0 rn) (cast String rt)))
               (set! (mut best) rn)
               0)
             0)
@@ -294,7 +294,7 @@
 ;;; Rollup key for a directory: its first `depth` segments below the walk root
 ;;; that starts it (`base` bytes long), labeled with the full path so rows stay
 ;;; unambiguous across several roots. "." for the walk root itself under ".".
-(defn dir-rollup-key [(dir (slice u8)) (base i64) (depth i64)] (-> (slice u8))
+(defn dir-rollup-key [(dir String) (base i64) (depth i64)] (-> String)
   (let [dn (len dir)]
     (cond (= dn 0) "."
           (<= dn base) dir  ; the root directory itself
@@ -313,16 +313,16 @@
                     0)
                   0)
                 (set! (mut j) (+ j 1)))
-              (slice/subslice dir 0 cut)))))
+              (String::sub dir 0 cut)))))
 
 ;;; Label files directly inside an explicitly named walk root as "root/.".
 ;;; Without the dot, a root containing no subdirectories looks like --dirs
 ;;; merely echoed the argument instead of showing where those files live.
 ;;; The current-directory root is already displayed as ".".
 (defn dir-row-key [(a (dyn alloc/Allocator))
-                   (dir (slice u8))
+                   (dir String)
                    (base i64)
-                   (depth i64)] (-> (slice u8))
+                   (depth i64)] (-> String)
   (if (and (> base 0) (<= (len dir) base))
       (walk/join-path a dir ".")
       (dir-rollup-key dir base depth)))
@@ -331,8 +331,8 @@
 ;;; on both. \x01 is the separator: it cannot occur in a path or in a language
 ;;; name, so the two halves can never run together to form a colliding key.
 (defn dir-lang-key [(a (dyn alloc/Allocator))
-                    (dir (slice u8))
-                    (lang (slice u8))] (-> (slice u8))
+                    (dir String)
+                    (lang String)] (-> String)
   (let [dn (len dir)
         ln (len lang)
         total (+ (+ dn 1) ln)
@@ -340,15 +340,15 @@
     (copy p (data dir) dn)
     (set! (index p dn) (: 1 u8))
     (copy (index p (+ dn 1)) (data lang) ln)
-    (slice::new p total)))
+    (cast String (slice::new p total))))
 
 ;;; Fold `row` into the row stored under `key`, appending it when the key is
 ;;; new. The map holds each key's position in `rows`.
 (defn tally-row! [(rmap (ptr (hashmap/HashMap (slice u8) i64)))
                   (rows (ptr (arraylist/ArrayList Row)))
-                  (key (slice u8))
+                  (key String)
                   (row Row)] (-> i64)
-  (match (get (load rmap) key)
+  (match (get (load rmap) (cast (slice u8) key))
     (Some [ri]
           (let [rowp (index (data (slice (load rows))) ri)]
             (set! (.files rowp) (+ (.files rowp) (.files row)))
@@ -356,7 +356,7 @@
             0))
     (None []
           (do
-            (set! rmap key (len (load rows)))
+            (set! rmap (cast (slice u8) key) (len (load rows)))
             (push! rows row)
             0))))
 
@@ -365,8 +365,8 @@
                  (r (ptr registry/Registry))
                  (agg (ptr Agg))
                  (idx i64)
-                 (dir (slice u8))
-                 (name (slice u8))
+                 (dir String)
+                 (name String)
                  (c counter/Counts)] (-> i64)
   (set! (index (data (load (field agg files-per))) idx)
         (+ (load (index (data (.files-per agg)) idx)) 1))
@@ -396,7 +396,7 @@
                      (r (ptr registry/Registry))
                      (agg (ptr Agg))
                      (rb (ptr ReadBuf))
-                     (path (slice u8))] (-> i64)
+                     (path String)] (-> i64)
   (let [idx (registry/reg-classify-path r path)]
     (if (= idx -1)
         0
@@ -412,18 +412,18 @@
                            idx
                            (if (= last-slash -1)
                                ""
-                               (slice/subslice path 0 last-slash))
-                           (slice/subslice path (+ last-slash 1) dn)
-                           (registry/reg-count-bytes r idx data))))))))
+                               (String::sub path 0 last-slash))
+                           (String::sub path (+ last-slash 1) dn)
+                           (registry/reg-count-bytes r idx (cast String data)))))))))
 
 ;;; True iff path contains any of the exclude substrings.
 (defn excluded? [(excludes (ptr (arraylist/ArrayList (slice u8))))
-                 (path (slice u8))] (-> bool)
+                 (path String)] (-> bool)
   (let [n (len (load excludes))
         (mut k) 0
         (mut hit) false]
     (while (and (= hit false) (< k n))
-      (match (find path (get (load excludes) k))
+      (match (find path (cast String (get (load excludes) k)))
         (Some [_] (set! (mut hit) true))
         (None [] 0))
       (set! (mut k) (+ k 1)))
@@ -433,8 +433,8 @@
 ;;; -1 keep (negated). Outermost rules apply first (recursion to the chain
 ;;; root), inner and later rules override.
 (defn chain-verdict [(node (ptr CtxNode))
-                     (path (slice u8))
-                     (name (slice u8))
+                     (path String)
+                     (name String)
                      (is-dir bool)] (-> i64)
   (if (= (cast i64 node) 0)
       0
@@ -442,7 +442,7 @@
         (let [ctx (field node ctx)
               base (.base ctx)
               bl (len base)
-              rel (if (= bl 0) path (slice/subslice path (+ bl 1) (len path)))
+              rel (if (= bl 0) path (String::sub path (+ bl 1) (len path)))
               rules (load (field ctx rules))
               nr (len (load rules))]
           (for [ri 0 nr]
@@ -472,8 +472,8 @@
       chain))
 
 (defn entry-ignored? [(chain (ptr CtxNode))
-                      (path (slice u8))
-                      (name (slice u8))
+                      (path String)
+                      (name String)
                       (is-dir bool)] (-> bool)
   (= (chain-verdict chain path name is-dir) 1))
 
@@ -503,7 +503,7 @@
                     (agg (ptr Agg))
                     (rb (ptr ReadBuf))
                     (directory (ptr fs/Directory))
-                    (dir (slice u8))
+                    (dir String)
                     (file FileItem)] (-> i64)
   (let [r (load (field pool r))
         name (.name file)
@@ -530,7 +530,7 @@
                                  idx
                                  dir
                                  name
-                                 (registry/reg-count-bytes r idx data))]
+                                 (registry/reg-count-bytes r idx (cast String data)))]
                 (when (.timing pool)
                   (atomic/add (load (field pool scan-ns))
                               (- (now-ns) t1))
@@ -546,11 +546,11 @@
 (defn classify-entry! [(a (dyn alloc/Allocator))
                        (pool (ptr Pool))
                        (chain (ptr CtxNode))
-                       (dir (slice u8))
+                       (dir String)
                        (hidden bool)
                        (use-ignore bool)
                        (names (mut (arraylist/ArrayList FileItem)))
-                       (name (slice u8))
+                       (name String)
                        (is-dir bool)] (-> i64)
   (let [namlen (len name)]
     (if (= namlen 0)
@@ -604,7 +604,7 @@
                      (pool (ptr Pool))
                      (directory (ptr fs/Directory))
                      (chain (ptr CtxNode))
-                     (dir (slice u8))
+                     (dir String)
                      (hidden bool)
                      (use-ignore bool)
                      (names (mut (arraylist/ArrayList FileItem)))] (-> i64)
@@ -799,11 +799,11 @@
         (let [rp (index (data (slice (load drows))) i)
               d (.label rp)
               code (.code (.c rp))]
-          (util/hm-add! tot d code)))
+          (util/hm-add! tot (cast (slice u8) d) code)))
       (for [i 0 n]
         (let [rp (index (data (slice (load drows))) i)
               d (.label rp)]
-          (set! (.group rp) (util/option-or (get (load tot) d) 0))))
+          (set! (.group rp) (util/option-or (get (load tot) (cast (slice u8) d)) 0))))
       0))
   0)
 
@@ -846,10 +846,10 @@
   (-> (ptr (arraylist/ArrayList (slice u8))))
   (let [out (util/new-list a (slice u8))]
     (for rt (iter (load roots))
-      (push! out (if (= rt ".") "" rt)))
+      (push! out (if (= (cast String rt) ".") (cast (slice u8) "") rt)))
     out))
 
-(defn env-int [(a (dyn alloc/Allocator)) (name (slice u8)) (dflt i64)] (-> i64)
+(defn env-int [(a (dyn alloc/Allocator)) (name String) (dflt i64)] (-> i64)
   (try (let [opt (try-or! (os/get-env a name) dflt)]
          (match opt
            (Some [ts]
@@ -868,7 +868,7 @@
               4))
 
 ;;; Whether the user explicitly configured the worker count.
-(defn env-present? [(a (dyn alloc/Allocator)) (name (slice u8))] (-> bool)
+(defn env-present? [(a (dyn alloc/Allocator)) (name String)] (-> bool)
   (try (let [opt (try-or! (os/get-env a name) false)]
          (match opt (Some [_] true) (None [] false)))))
 
@@ -884,7 +884,7 @@
                  (depth i64)
                  (hidden bool)
                  (use-ignore bool)
-                 (ignore-file (slice u8))
+                 (ignore-file String)
                  (excludes (ptr (arraylist/ArrayList (slice u8))))]
   (-> (ptr Agg))
   (let [n-specs (registry/reg-count r)
@@ -892,7 +892,7 @@
         ;; str-keyops initializes shared static storage on every call. Snapshot
         ;; its capability table before starting workers; creating later worker
         ;; maps must not rewrite the table used by the registry's readers.
-        keyops (alloc/box! a hashmap/KeyOps (load (str/keyops)))
+        keyops (alloc/box! a (hashmap/KeyOps (slice u8)) (load (str/keyops)))
         want-exts (.unknown-only r)
         agg
           (new-agg a
@@ -939,26 +939,26 @@
                        (try-or! (fs/Directory::open a
                                                     (if (= (len root) 0)
                                                         "."
-                                                        root))
-                                (match (fs/exists? a root)
+                                                        (cast String root)))
+                                (match (fs/exists? a (cast String root))
                                   (Ok [exists]
                                       (if exists
                                           (process-file! a
                                                          r
                                                          agg
                                                          (rb-new a)
-                                                         root)
+                                                         (cast String root))
                                           (do
                                             (println "thecount: no such path: {s}"
-                                                     root)
+                                                     (cast String root))
                                             0)))
-                                  (Err [e] (report-io-error root e))))]
+                                  (Err [e] (report-io-error (cast String root) e))))]
                  (match (close! (mut directory))
                    (Ok [_] 0)
                    (Err [e] (report-io-error "directory close" e)))
                  (pool-push! pool
                              (util/zeroed-with DirItem
-                                               (path root)
+                                               (path (cast String root))
                                                (chain (cast (ptr CtxNode) 0))))))))
       ;; Each worker walks, reads, and counts into its own aggregate.
       (let [(mut nreaders) (env-int a "THECOUNT_READERS" (default-readers))]

@@ -21,7 +21,7 @@
   0)
 
 ;;; True iff tok occurs in s starting at byte i.
-(defn match-at [(s (slice u8)) (i i64) (tok (slice u8))] (-> bool)
+(defn match-at [(s String) (i i64) (tok String)] (-> bool)
   (let [n (len tok)]
     (if (> (+ i n) (len s))
         false
@@ -34,7 +34,7 @@
           (= ok true)))))
 
 ;;; Index of the first token in toks matching at i, or -1.
-(defn match-any [(s (slice u8)) (i i64) (toks (slice (slice u8)))] (-> i64)
+(defn match-any [(s String) (i i64) (toks (slice String))] (-> i64)
   (block :found
     (for [k 0 (len toks)]
       (when (match-at s i (get toks k))
@@ -42,7 +42,7 @@
     -1))
 
 ;;; True iff byte b is one of the single-char quote delimiters.
-(defn quote-byte? [(b i64) (quotes (slice u8))] (-> bool)
+(defn quote-byte? [(b i64) (quotes String)] (-> bool)
   (bytes-contains? quotes (cast u8 b)))
 
 (const ST-NORMAL 0)
@@ -54,7 +54,7 @@
 (const ST-MSTRING 3)
 
 ;;; Index of byte c within s[from..to), or `to` when absent (memchr, SIMD).
-(defn find-byte [(s (slice u8)) (from i64) (to i64) (c i64)] (-> i64)
+(defn find-byte [(s String) (from i64) (to i64) (c i64)] (-> i64)
   (if (>= from to)
       to
       (let [p
@@ -67,7 +67,7 @@
                (- (cast i64 p) (cast i64 (index (data s) from))))))))
 
 ;;; Number of consecutive backslashes immediately before position q (>= lo).
-(defn backslashes-before [(s (slice u8)) (lo i64) (q i64)] (-> i64)
+(defn backslashes-before [(s String) (lo i64) (q i64)] (-> i64)
   (let [(mut j) (- q 1)
         (mut n) 0]
     (while (and (>= j lo) (= (cast i64 (get s j)) #\u5C))
@@ -80,7 +80,7 @@
 ;;; Return the byte after the closing quote, or -1 when this is not a character
 ;;; literal. The source is already valid Rust in normal use, but malformed
 ;;; candidates are rejected so they cannot swallow later comment markers.
-(defn single-scalar-char-end [(s (slice u8)) (at i64) (le i64)] (-> i64)
+(defn single-scalar-char-end [(s String) (at i64) (le i64)] (-> i64)
   (block :done
     (when (or (>= (+ at 2) le)
               (!= (cast i64 (get s at)) #\'))
@@ -127,11 +127,11 @@
           (+ p 1)
           -1))))
 
-(defstruct Heredoc [(word (slice u8)) (strip-tabs bool)])
+(defstruct Heredoc [(word String) (strip-tabs bool)])
 
 ;;; Parse a shell here-document operator and its delimiter word on this line.
 ;;; Return the first byte after the word, or -1 if there is no delimiter.
-(defn shell-heredoc-end [(s (slice u8)) (at i64) (le i64)] (-> i64)
+(defn shell-heredoc-end [(s String) (at i64) (le i64)] (-> i64)
   (block :done
     (when (or (>= (+ at 2) le)
               (!= (cast i64 (get s at)) #\<)
@@ -172,7 +172,7 @@
 
 ;;; Compare the body's complete line with a delimiter word after shell quote
 ;;; removal. The word remains a view into the original source; no allocation.
-(defn shell-heredoc-line? [(s (slice u8))
+(defn shell-heredoc-line? [(s String)
                            (start i64)
                            (end i64)
                            (hd Heredoc)] (-> bool)
@@ -218,7 +218,7 @@
 ;;; The scan is line-oriented: memchr finds each newline, then each state
 ;;; advances with memchr jumps (string closes, block ends) or a byte-class
 ;;; table (normal state), so plain code bytes never reach the token matcher.
-(defn count-bytes [(spec (ptr lang/LangSpec)) (bytes (slice u8))] (-> Counts)
+(defn count-bytes [(spec (ptr lang/LangSpec)) (bytes String)] (-> Counts)
   (let [len (len bytes)
         lcs (.line-comments spec)
         bls (.blocks spec)
@@ -389,7 +389,7 @@
                           (push! (mut heredocs)
                                  (Heredoc
                                    :word
-                                     (slice/subslice bytes
+                                     (String::sub bytes
                                                      word-start
                                                      end)
                                    :strip-tabs strip-tabs))
@@ -595,7 +595,7 @@
       :code code)))
 
 ;;; Index of the block pair whose start matches at i, or -1.
-(defn block-start-at [(s (slice u8)) (i i64) (bls (slice lang/BlockPair))]
+(defn block-start-at [(s String) (i i64) (bls (slice lang/BlockPair))]
   (-> i64)
   (block :found
     (for [k 0 (len bls)]

@@ -20,7 +20,7 @@
   [(arena (dyn alloc/Allocator))
    (specs (ptr (arraylist/ArrayList lang/LangSpec)))
    (counters (ptr (arraylist/ArrayList (fnptr (cc/C)
-                                              [(ptr lang/LangSpec) (slice u8)]
+                                              [(ptr lang/LangSpec) String]
                                               counter/Counts))))
    (by-ext (ptr (hashmap/HashMap (slice u8) i64)))
    (by-name (ptr (hashmap/HashMap (slice u8) i64)))
@@ -28,7 +28,7 @@
    (unknown i64)  ; spec index for files no language claims, -1 = skip them
    (unknown-only bool)])  ; --unknown: count only unclaimed files, by extension
 
-(defn lower [(a (dyn alloc/Allocator)) (s (slice u8))] (-> (slice u8))
+(defn lower [(a (dyn alloc/Allocator)) (s String)] (-> (slice u8))
   (let [n (len s)
         p (util/must-alloc [u8] a n)]
     (for [k 0 n]
@@ -44,7 +44,7 @@
         counters
           (util/new-list a
                          (fnptr (cc/C)
-                                [(ptr lang/LangSpec) (slice u8)]
+                                [(ptr lang/LangSpec) String]
                                 counter/Counts))
         by-ext (util/new-map a (slice u8) i64 (str/keyops))
         by-name (util/new-map a (slice u8) i64 (str/keyops))
@@ -61,7 +61,7 @@
 ;;; Register a language spec under space-separated extensions.
 ;;; Re-registering an extension or name overrides the previous mapping,
 ;;; which is how user languages shadow builtins. Returns the spec index.
-(defn reg-add! [(r (ptr Registry)) (spec lang/LangSpec) (exts (slice u8))]
+(defn reg-add! [(r (ptr Registry)) (spec lang/LangSpec) (exts String)]
   (-> i64)
   (let [a (.arena r)
         specs (load (field r specs))
@@ -75,7 +75,7 @@
     idx))
 
 ;;; Map extra space-separated extensions onto an existing spec index.
-(defn reg-add-ext! [(r (ptr Registry)) (idx i64) (exts (slice u8))] (-> i64)
+(defn reg-add-ext! [(r (ptr Registry)) (idx i64) (exts String)] (-> i64)
   (let [a (.arena r)
         toks (lang/split-tokens a exts)]
     (for tok (iter toks)
@@ -83,11 +83,11 @@
     0))
 
 ;;; Map exact (space-separated) filenames like Makefile to a spec index.
-(defn reg-add-files! [(r (ptr Registry)) (idx i64) (names (slice u8))] (-> i64)
+(defn reg-add-files! [(r (ptr Registry)) (idx i64) (names String)] (-> i64)
   (let [a (.arena r)
         toks (lang/split-tokens a names)]
     (for name (iter toks)
-      (set! (load (field r by-file)) name idx))
+      (set! (load (field r by-file)) (cast (slice u8) name) idx))
     0))
 
 (defn reg-spec [(r (ptr Registry)) (idx i64)] (-> (ptr lang/LangSpec))
@@ -98,7 +98,7 @@
 (defn reg-set-counter! [(r (ptr Registry))
                         (idx i64)
                         (f (fnptr (cc/C)
-                                  [(ptr lang/LangSpec) (slice u8)]
+                                  [(ptr lang/LangSpec) String]
                                   counter/Counts))] (-> i64)
   (set! (index (data (slice (load (load (field r
                                                counters)))))
@@ -109,7 +109,7 @@
 ;;; Count `bytes` as language idx. The one entry point the engine uses — it picks
 ;;; the generated scanner when there is one and count-bytes otherwise, so adding
 ;;; a language to thecount.specialize's table is invisible to every caller.
-(defn reg-count-bytes [(r (ptr Registry)) (idx i64) (bytes (slice u8))]
+(defn reg-count-bytes [(r (ptr Registry)) (idx i64) (bytes String)]
   (-> counter/Counts)
   (call-ptr (get (load (field r counters)) idx) (reg-spec r idx) bytes))
 
@@ -119,7 +119,7 @@
 ;;; Restrict path lookup to a comma-separated set of extensions. Rebuild the
 ;;; lookup map once, before workers start, so filtering adds no per-file work.
 ;;; Exact filename registrations have no extension and are excluded.
-(defn reg-restrict-extensions! [(r (ptr Registry)) (csv (slice u8))] (-> i64)
+(defn reg-restrict-extensions! [(r (ptr Registry)) (csv String)] (-> i64)
   (let [a (.arena r)
         old (load (field r by-ext))
         keep (util/new-map a (slice u8) i64 (str/keyops))
@@ -137,31 +137,31 @@
     0))
 
 ;;; Spec index for a language name (case-insensitive), or -1.
-(defn reg-lookup-name [(r (ptr Registry)) (name (slice u8))] (-> i64)
+(defn reg-lookup-name [(r (ptr Registry)) (name String)] (-> i64)
   (match (get (load (load (field r by-name))) (lower (.arena r) name))
     (Some [v] v)
     (None [] -1)))
 
 ;;; The basename of a path: everything after its last slash.
-(defn path-base [(path (slice u8))] (-> (slice u8))
-  (slice/subslice path
+(defn path-base [(path String)] (-> String)
+  (String::sub path
                   (+ (util/bytes-last-index-of path (cast u8 #\/)) 1)
                   (len path)))
 
 ;;; The extension of a basename, without its dot: the bytes after the last dot,
 ;;; or "" when there is none. A leading dot only marks a hidden file, so
 ;;; ".bashrc" has no extension.
-(defn base-ext [(base (slice u8))] (-> (slice u8))
+(defn base-ext [(base String)] (-> String)
   (let [dot (util/bytes-last-index-of base (cast u8 #\.))]
-    (if (<= dot 0) "" (slice/subslice base (+ dot 1) (len base)))))
+    (if (<= dot 0) "" (String::sub base (+ dot 1) (len base)))))
 
 ;;; Spec index for a file path: exact basename match first, then the
 ;;; (lowercased) extension after the last dot. -1 when unknown.
-(defn reg-lookup-path [(r (ptr Registry)) (path (slice u8))] (-> i64)
+(defn reg-lookup-path [(r (ptr Registry)) (path String)] (-> i64)
   (let [base (path-base path)]
     (match (if (= (len (load (load (field r by-file)))) 0)
                (None [i64])
-               (get (load (load (field r by-file))) base))
+               (get (load (load (field r by-file))) (cast (slice u8) base)))
       (Some [v] v)
       (None []
             (let [ext (base-ext base)
@@ -177,14 +177,14 @@
                     (match (get (load (load (field r by-ext)))
                                 (if (= upper true)
                                     (lower (.arena r) ext)
-                                    ext))
+                                    (cast (slice u8) ext)))
                       (Some [v] v)
                       (None [] -1)))))))))
 
 ;;; Spec index to count a path under: its language, or the Unknown spec when no
 ;;; language claims it and unknown counting is on. Under --unknown, claimed
 ;;; files are skipped instead. -1 means skip the file.
-(defn reg-classify-path [(r (ptr Registry)) (path (slice u8))] (-> i64)
+(defn reg-classify-path [(r (ptr Registry)) (path String)] (-> i64)
   (let [idx (reg-lookup-path r path)]
     (cond (= idx -1) (.unknown r)
           (.unknown-only r) -1
@@ -194,7 +194,7 @@
 ;;; dot (".lock"), or "(none)" when it has none. Lowercased because lookup is
 ;;; case-insensitive, so ".LOCK" and ".lock" would be claimed by the same
 ;;; `add-lang --ext lock`.
-(defn ext-label [(a (dyn alloc/Allocator)) (path (slice u8))] (-> (slice u8))
+(defn ext-label [(a (dyn alloc/Allocator)) (path String)] (-> String)
   (let [ext (base-ext (path-base path))
         n (len ext)]
     (if (= n 0)
@@ -204,14 +204,14 @@
           (set! (index p 0) (cast u8 #\.))
           (for [k 0 n]
             (set! (index p (+ k 1)) (get low k)))
-          (slice::new p (+ n 1))))))
+          (cast String (slice::new p (+ n 1)))))))
 
 ;;; What a counted file is reported as: its language's name, or under
 ;;; --unknown its extension label, since every file there is Unknown.
 (defn reg-file-label [(r (ptr Registry))
                       (a (dyn alloc/Allocator))
                       (idx i64)
-                      (path (slice u8))] (-> (slice u8))
+                      (path String)] (-> String)
   (if (and (.unknown-only r) (= idx (.unknown r)))
       (ext-label a path)
       (.name (reg-spec r idx))))
@@ -248,13 +248,13 @@
 ;; One line per language: name, extensions, line comments, block pairs,
 ;; nested blocks?, quote chars, multiline string tokens.
 (defn add-builtin! [(r (ptr Registry))
-                    (name (slice u8))
-                    (exts (slice u8))
-                    (lcs (slice u8))
-                    (blocks (slice u8))
+                    (name String)
+                    (exts String)
+                    (lcs String)
+                    (blocks String)
                     (nested bool)
-                    (quotes (slice u8))
-                    (mqs (slice u8))] (-> i64)
+                    (quotes String)
+                    (mqs String)] (-> i64)
   (reg-add! r
             (lang/lang-from-strings (.arena r)
                                     name

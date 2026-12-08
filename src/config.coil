@@ -9,18 +9,18 @@
 (import "thecount.registry" :as registry)
 (import "thecount.util" :as util)
 
-(defn cat [(a (dyn alloc/Allocator)) (x (slice u8)) (y (slice u8))]
-  (-> (slice u8))
+(defn cat [(a (dyn alloc/Allocator)) (x String) (y String)]
+  (-> String)
   (match (str/concat a x y)
     (Some [s] s)
     (None [] "")))
 
 ;;; ~/.config/thecount/languages, or $THECOUNT_LANGS when set.
-(defn config-path [(a (dyn alloc/Allocator))] (-> (slice u8))
+(defn config-path [(a (dyn alloc/Allocator))] (-> String)
   (let [(mut out) ""]
     (try (let [opt (try-or! (os/get-env a "THECOUNT_LANGS") 0)]
            (match opt
-             (Some [s] (do (set! (mut out) (slice s)) 0))
+             (Some [s] (do (set! (mut out) (cast String (slice s))) 0))
              (None [] 0))))
     (if (> (len out) 0)
         out
@@ -33,14 +33,14 @@
                  (None [] "")))))))
 
 ;;; Read the whole config file; "" when it does not exist.
-(defn config-read [(a (dyn alloc/Allocator))] (-> (slice u8))
+(defn config-read [(a (dyn alloc/Allocator))] (-> String)
   (let [path (config-path a)]
     (if (= (len path) 0)
         ""
-        (try (let [data (try-or! (fs/read-file a path) "")] data)))))
+        (try (let [data (try-or! (fs/read-file a path) "")] (cast String data))))))
 
 ;;; Overwrite the config file with data, creating parent directories.
-(defn config-write [(a (dyn alloc/Allocator)) (data (slice u8))] (-> i64)
+(defn config-write [(a (dyn alloc/Allocator)) (data String)] (-> i64)
   (let [path (config-path a)]
     (when (= (len path) 0)
       (println "thecount: cannot locate config (no HOME)")
@@ -67,38 +67,38 @@
                             0))]
            0))))
 
-(defn strip-cr [(line (slice u8))] (-> (slice u8))
+(defn strip-cr [(line String)] (-> String)
   (let [n (len line)]
     (if (and (> n 0) (= (cast i64 (get line (- n 1))) #\return))
-        (slice/subslice line 0 (- n 1))
+        (String::sub line 0 (- n 1))
         line)))
 
 ;;; Rest of the line after the first token (trimmed), e.g. the name in "lang Foo Bar".
-(defn rest-of-line [(line (slice u8))] (-> (slice u8))
+(defn rest-of-line [(line String)] (-> String)
   (let [n (len line)
         (mut k) 0]
     (while (and (< k n) (!= (cast i64 (get line k)) #\space))
       (set! (mut k) (+ k 1)))
-    (str/trim (slice/subslice line k n))))
+    (str/trim (String::sub line k n))))
 
 ;;; Pending user-language stanza being accumulated during parsing.
 (defstruct Pending
   [(active bool)
-   (name (slice u8))
-   (like (slice u8))
-   (exts (slice u8))
-   (files (slice u8))
-   (lcs (slice u8))
+   (name String)
+   (like String)
+   (exts String)
+   (files String)
+   (lcs String)
    (has-lcs bool)
-   (blocks (slice u8))
+   (blocks String)
    (has-blocks bool)
    (nested bool)
    (has-nested bool)
-   (quotes (slice u8))
+   (quotes String)
    (has-quotes bool)
-   (multiline-quote-chars (slice u8))
+   (multiline-quote-chars String)
    (has-multiline-quote-chars bool)
-   (mqs (slice u8))
+   (mqs String)
    (has-mqs bool)])
 
 (defn flush-pending! [(r (ptr registry/Registry)) (p (ptr Pending))] (-> i64)
@@ -151,7 +151,7 @@
 ;;;   quotes " '            single-char string delimiters
 ;;;   multiline-quotes " '  quote characters allowed across newlines
 ;;;   multi """ '''         multiline string delimiters
-(defn load-config! [(r (ptr registry/Registry)) (src (slice u8))] (-> i64)
+(defn load-config! [(r (ptr registry/Registry)) (src String)] (-> i64)
   (let [a (.arena r)
         lines (str/split a src "\n")
         pend (alloc/box! a Pending (zeroed Pending))]
@@ -215,7 +215,7 @@
     0))
 
 ;;; "\" '" -> "\"'" — quotes are single chars, spacing is only for readability.
-(defn strip-spaces [(a (dyn alloc/Allocator)) (s (slice u8))] (-> (slice u8))
+(defn strip-spaces [(a (dyn alloc/Allocator)) (s String)] (-> String)
   (let [n (len s)
         p (util/must-alloc [u8] a n)
         (mut w) 0]
@@ -223,13 +223,13 @@
       (when (!= (cast i64 (get s k)) #\space)
         (set! (index p w) (get s k))
         (set! (mut w) (+ w 1))))
-    (slice::new p w)))
+    (cast String (slice::new p w))))
 
 ;;; Remove the stanza for `name` (case-insensitive) from config text.
 ;;; (Some new-text) on success, (None) when no stanza matched.
 (defn remove-stanza [(a (dyn alloc/Allocator))
-                     (src (slice u8))
-                     (name (slice u8))] (-> (Option (slice u8)))
+                     (src String)
+                     (name String)] (-> (Option (slice u8)))
   (let [lines (str/split a src "\n")
         n (len lines)
         want (registry/lower a name)
@@ -258,7 +258,7 @@
                 (push-str! (mut b) "\n")
                 0)
               0))))
-    (if (= found true) (Some (str b)) (None))))
+    (if (= found true) (Some (cast (slice u8) (str b))) (None))))
 
 ;;; Load user languages from the config file on top of the builtins.
 (defn load-user-langs! [(r (ptr registry/Registry))] (-> i64)

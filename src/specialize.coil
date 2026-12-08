@@ -91,7 +91,7 @@
 ;; string literal is not an option: it segfaults the compiler as of 2026-08.)
 
 ;;; How many space-separated tokens are in s.
-(defn ct-tok-count [(s (slice u8))] (-> i64)
+(defn ct-tok-count [(s String)] (-> i64)
   (let [n (len s)
         (mut i) 0
         (mut c) 0]
@@ -106,7 +106,7 @@
     (load c)))
 
 ;;; Byte offset where token k starts, or -1.
-(defn ct-tok-start [(s (slice u8)) (k i64)] (-> i64)
+(defn ct-tok-start [(s String) (k i64)] (-> i64)
   (let [n (len s)
         (mut i) 0
         (mut seen) 0
@@ -123,7 +123,7 @@
     (load res)))
 
 ;;; Length of token k.
-(defn ct-tok-len [(s (slice u8)) (k i64)] (-> i64)
+(defn ct-tok-len [(s String) (k i64)] (-> i64)
   (let [st (ct-tok-start s k)
         n (len s)]
     (if (< st 0)
@@ -143,7 +143,7 @@
       `(= (cast i64 (load (index bytes-ptr ~posc))) ~b)
       `(= (cast i64 (load (index bytes-ptr (+ ~posc ~j)))) ~b)))
 
-(defn ct-cmps [(s (slice u8)) (st i64) (j i64) (n i64) (posc Code)] (-> Code)
+(defn ct-cmps [(s String) (st i64) (j i64) (n i64) (posc Code)] (-> Code)
   (if (>= j n)
       `()
       `(~(ct-cmp (cast i64 (get s (+ st j))) posc j) ~@(ct-cmps s
@@ -154,18 +154,18 @@
 
 ;;; Token k of s occurs at posc. Bounds-checked against the whole buffer (`nbytes`),
 ;;; exactly as the interpreter's match-at does — not against the line end.
-(defn ct-match [(s (slice u8)) (k i64) (posc Code)] (-> Code)
+(defn ct-match [(s String) (k i64) (posc Code)] (-> Code)
   (let [st (ct-tok-start s k)
         n (ct-tok-len s k)]
     `(all (<= (+ ~posc ~n) nbytes) ~@(ct-cmps s st 0 n posc))))
 
-(defn ct-matches [(s (slice u8)) (k i64) (n i64) (posc Code)] (-> Code)
+(defn ct-matches [(s String) (k i64) (n i64) (posc Code)] (-> Code)
   (if (>= k n)
       `()
       `(~(ct-match s k posc) ~@(ct-matches s (+ k 1) n posc))))
 
 ;;; bc is one of the language's single-char quote delimiters.
-(defn ct-quote-tests [(q (slice u8)) (k i64) (n i64) (bc Code)] (-> Code)
+(defn ct-quote-tests [(q String) (k i64) (n i64) (bc Code)] (-> Code)
   (if (>= k n)
       `()
       `((= ~bc ~(cast i64 (get q k))) ~@(ct-quote-tests q (+ k 1) n bc))))
@@ -176,11 +176,11 @@
 ;;; Hot-byte dispatch, built inside out so that an absent category collapses its
 ;;; whole level away. Order matches count-bytes exactly: block start, multiline
 ;;; quote, line comment, quote, plain byte.
-(defn gen-dispatch [(lcs (slice u8))
-                    (blocks (slice u8))
+(defn gen-dispatch [(lcs String)
+                    (blocks String)
                     (nested bool)
-                    (quotes (slice u8))
-                    (mqs (slice u8))] (-> Code)
+                    (quotes String)
+                    (mqs String)] (-> Code)
   (let [n-lc (ct-tok-count lcs)
         n-bl (/ (ct-tok-count blocks) 2)
         n-q (len quotes)
@@ -281,7 +281,7 @@
 ;;; The ST-BLOCK arm: jump between candidate delimiters with memchr. Nesting
 ;;; brings in the depth counter and the second memchr for the opener; without it
 ;;; the first closer always returns to ST-NORMAL, so neither is emitted.
-(defn gen-block-arm [(blocks (slice u8)) (nested bool)] (-> Code)
+(defn gen-block-arm [(blocks String) (nested bool)] (-> Code)
   (let [len-end (ct-tok-len blocks 1)
         len-start (ct-tok-len blocks 0)
         e0 (cast i64 (get blocks (ct-tok-start blocks 1)))
@@ -321,7 +321,7 @@
 
 ;;; The ST-STRING arm. One quote character means the closer is a literal and no
 ;;; `qch` is carried.
-(defn gen-string-arm [(quotes (slice u8))] (-> Code)
+(defn gen-string-arm [(quotes String)] (-> Code)
   (let [n-q (len quotes)
         closer (if (= n-q 1) `~(cast i64 (get quotes 0)) `(load qch))]
     `(do
@@ -341,7 +341,7 @@
          0))))
 
 ;;; The ST-MSTRING arm.
-(defn gen-mstring-arm [(mqs (slice u8))] (-> Code)
+(defn gen-mstring-arm [(mqs String)] (-> Code)
   (let [n-mq (ct-tok-count mqs)
         t0
           (if (= n-mq 1)
@@ -378,10 +378,10 @@
 
 ;;; True iff byte b can begin a comment or string token in this language —
 ;;; the same set rebuild-classes! marks CLS-HOT, computed at compile time.
-(defn ct-hot-byte? [(lcs (slice u8))
-                    (blocks (slice u8))
-                    (quotes (slice u8))
-                    (mqs (slice u8))
+(defn ct-hot-byte? [(lcs String)
+                    (blocks String)
+                    (quotes String)
+                    (mqs String)
                     (b i64)] (-> bool)
   (let [(mut hit) false]
     (let [n (ct-tok-count lcs)]
@@ -407,10 +407,10 @@
     (load hit)))
 
 ;;; One vector equality mask per distinct hot byte, to be or'd together.
-(defn ct-hot-mask-calls [(lcs (slice u8))
-                         (blocks (slice u8))
-                         (quotes (slice u8))
-                         (mqs (slice u8))
+(defn ct-hot-mask-calls [(lcs String)
+                         (blocks String)
+                         (quotes String)
+                         (mqs String)
                          (b i64)
                          (pexpr Code)] (-> Code)
   (if (>= b 256)
@@ -447,10 +447,10 @@
 ;;; whole delimiter half drops out and the scan stops at the line's first
 ;;; non-space byte instead of walking the line.
 (defn gen-normal-arm [(has-hot bool)
-                      (lcs (slice u8))
-                      (blocks (slice u8))
-                      (quotes (slice u8))
-                      (mqs (slice u8))
+                      (lcs String)
+                      (blocks String)
+                      (quotes String)
+                      (mqs String)
                       (dispatch Code)] (-> Code)
   (if has-hot
       `(do
@@ -606,11 +606,11 @@
              (= mqs "")
              (= nested false))
         `(defn ~(primitive/syntax->datum (primitive/code-symbol "count$" ident)) [(spec (ptr lang/LangSpec))
-                                                                                  (bytes (slice u8))]
+                                                                                  (bytes String)]
            (-> counter/Counts)
            (cscan/count-c-events spec bytes))
         `(defn ~(primitive/syntax->datum (primitive/code-symbol "count$" ident)) [(spec (ptr lang/LangSpec))
-                                                                                  (bytes (slice u8))]
+                                                                                  (bytes String)]
            (-> counter/Counts)
            (let [nbytes (len bytes)
                  bytes-ptr (data bytes)
@@ -872,17 +872,17 @@
              ;; How many languages have a generated scanner.
              (defn ~(primitive/syntax->datum `spec-row-count) [] (-> i64)
                ~n)
-             ~(gen-field-accessor `spec-row-name `(slice u8) tbl 1)
-             ~(gen-field-accessor `spec-row-exts `(slice u8) tbl 2)
-             ~(gen-field-accessor `spec-row-lcs `(slice u8) tbl 3)
-             ~(gen-field-accessor `spec-row-blocks `(slice u8) tbl 4)
+             ~(gen-field-accessor `spec-row-name `String tbl 1)
+             ~(gen-field-accessor `spec-row-exts `String tbl 2)
+             ~(gen-field-accessor `spec-row-lcs `String tbl 3)
+             ~(gen-field-accessor `spec-row-blocks `String tbl 4)
              ~(gen-field-accessor `spec-row-nested `bool tbl 5)
-             ~(gen-field-accessor `spec-row-quotes `(slice u8) tbl 6)
-             ~(gen-field-accessor `spec-row-mqs `(slice u8) tbl 7)
+             ~(gen-field-accessor `spec-row-quotes `String tbl 6)
+             ~(gen-field-accessor `spec-row-mqs `String tbl 7)
              ;; The generated scanner for row i.
              (defn ~(primitive/syntax->datum `spec-row-counter) [(i i64)]
                (-> (fnptr (cc/C)
-                          [(ptr lang/LangSpec) (slice u8)]
+                          [(ptr lang/LangSpec) String]
                           counter/Counts))
                ~(gen-counter-arms tbl 0 n)))]
     (bind-scanner-identifiers scanner-names scanner-ids generated)))

@@ -65,7 +65,7 @@
                  (depth i64)
                  (hidden bool)
                  (use-ignore bool)
-                 (ignore-file (slice u8))
+                 (ignore-file String)
                  (json-output bool)
                  (excludes (ptr (arraylist/ArrayList (slice u8))))] (-> i64)
   (let [n-specs (registry/reg-count r)
@@ -153,7 +153,7 @@
                          (let [bp (index exts idx)]
                            (when (> (len (str (load bp))) 0)
                              (push-str! bp " "))
-                           (push-str! bp ext)))
+                           (push-str! bp (cast String (load ext)))))
     (for [j 0 n]
       (let [nm (.name (registry/reg-spec r j))
             es (str (load (index exts j)))]
@@ -162,7 +162,7 @@
             (println "{s}: {s}" nm es))))
     0))
 
-(defn push-directive! [(b (mut str/StrBuf)) (d (slice u8)) (val (slice u8))]
+(defn push-directive! [(b (mut str/StrBuf)) (d String) (val String)]
   (-> i64)
   (push-str! (mut b) d)
   (push-str! (mut b) " ")
@@ -182,12 +182,12 @@
           (mut b) (str/StrBuf::new a)
           (mut k) 1]
       (push-str! (mut b) "\nlang ")
-      (push-str! (mut b) name)
+      (push-str! (mut b) (cast String name))
       (push-str! (mut b) "\n")
       (while (< k n)
         (let [arg (get (load args) k)
-              val (if (< (+ k 1) n) (get (load args) (+ k 1)) "")]
-          (cond (= arg "--like")
+              val (if (< (+ k 1) n) (cast String (get (load args) (+ k 1))) "")]
+          (cond (= (cast String arg) "--like")
                   (do
                     (when (= (registry/reg-lookup-name r val) -1)
                       (println "thecount add-lang: unknown base language: {s}"
@@ -196,41 +196,41 @@
                       0)
                     (push-directive! (mut b) "like" val)
                     (set! (mut k) (+ k 2)))
-                (= arg "--ext")
+                (= (cast String arg) "--ext")
                   (do
                     (push-directive! (mut b) "ext" val)
                     (set! (mut k) (+ k 2)))
-                (= arg "--file")
+                (= (cast String arg) "--file")
                   (do
                     (push-directive! (mut b) "file" val)
                     (set! (mut k) (+ k 2)))
-                (= arg "--line")
+                (= (cast String arg) "--line")
                   (do
                     (push-directive! (mut b) "line" val)
                     (set! (mut k) (+ k 2)))
-                (= arg "--block")
+                (= (cast String arg) "--block")
                   (do
                     (push-directive! (mut b) "block" val)
                     (set! (mut k) (+ k 2)))
-                (= arg "--quotes")
+                (= (cast String arg) "--quotes")
                   (do
                     (push-directive! (mut b) "quotes" val)
                     (set! (mut k) (+ k 2)))
-                (= arg "--multi")
+                (= (cast String arg) "--multi")
                   (do
                     (push-directive! (mut b) "multi" val)
                     (set! (mut k) (+ k 2)))
-                (= arg "--multiline-quotes")
+                (= (cast String arg) "--multiline-quotes")
                   (do
                     (push-directive! (mut b) "multiline-quotes" val)
                     (set! (mut k) (+ k 2)))
-                (= arg "--nested")
+                (= (cast String arg) "--nested")
                   (do
                     (push-str! (mut b) "nested\n")
                     (set! (mut k) (+ k 1)))
                 :else
                   (do
-                    (println "thecount add-lang: unknown option: {s}" arg)
+                    (println "thecount add-lang: unknown option: {s}" (cast String arg))
                     (os/_exit 2)
                     0))))
       ;; validate the combined config before writing it
@@ -241,13 +241,13 @@
         (let [check-reg (registry/reg-new a)]
           (registry/add-builtins! check-reg)
           (config/load-config! check-reg (str all))
-          (when (= (registry/reg-lookup-name check-reg name) -1)
+          (when (= (registry/reg-lookup-name check-reg (cast String name)) -1)
             (println "thecount add-lang: stanza did not register; not writing")
             (os/_exit 2)
             0)
           0)
         (config/config-write a (str all))
-        (println "registered language: {s}" name)
+        (println "registered language: {s}" (cast String name))
         (println "config: ~/.config/thecount/languages")
         0))))
 
@@ -263,13 +263,13 @@
     (let [(mut b) (str/StrBuf::new a)]
       (for [k 0 n]
         (when (> k 0) (push-str! (mut b) " ") 0)
-        (push-str! (mut b) (get (load args) k)))
+        (push-str! (mut b) (cast String (get (load args) k))))
       (let [name (str b)
             src (config/config-read a)]
         (match (config/remove-stanza a src name)
           (Some [out]
                 (do
-                  (config/config-write a out)
+                  (config/config-write a (cast String out))
                   (println "removed language: {s}" name)
                   0))
           (None []
@@ -306,11 +306,11 @@
         (cond (and (= k 1) (= arg "add-lang")) (do (set! (mut mode) 1) 0)
               (and (= k 1) (= arg "remove-lang")) (do (set! (mut mode) 4) 0)
               (and (= k 1) (= arg "langs")) (do (set! (mut mode) 2) 0)
-              (or (= mode 1) (= mode 4)) (do (push! rest arg) 0)
+              (or (= mode 1) (= mode 4)) (do (push! rest (cast (slice u8) arg)) 0)
               (= arg "--exclude")
                 (do
                   (when (< (+ k 1) nargs)
-                    (push! excludes (str/from-cstr (load (index argv (+ k 1)))))
+                    (push! excludes (cast (slice u8) (str/from-cstr (load (index argv (+ k 1))))))
                     (set! (mut k) (+ k 1))
                     0)
                   0)
@@ -324,7 +324,7 @@
                 (do
                   (when (< (+ k 1) nargs)
                     (set! (mut ignore-file)
-                          (str/from-cstr (load (index argv (+ k 1)))))
+                          (cast String (str/from-cstr (load (index argv (+ k 1))))))
                     (set! (mut k) (+ k 1))
                     0)
                   0)
@@ -335,7 +335,7 @@
                 (if (< (+ k 1) nargs)
                     (do
                       (set! (mut extensions)
-                            (str/from-cstr (load (index argv (+ k 1)))))
+                            (cast String (str/from-cstr (load (index argv (+ k 1))))))
                       (set! (mut k) (+ k 1))
                       0)
                     (do
@@ -374,7 +374,7 @@
                   (set! (mut want-dirs) true)
                   (when (< depth 1) (set! (mut depth) 1) 0)
                   0)
-              :else (do (push! roots arg) 0)))
+              :else (do (push! roots (cast (slice u8) arg)) 0)))
       (set! (mut k) (+ k 1)))
     (if (= mode 3)
         (usage)
@@ -408,7 +408,7 @@
                     :else
                       (do
                         (when (= (len (load roots)) 0)
-                          (push! roots ".")
+                          (push! roots (cast (slice u8) "."))
                           0)
                         (run-count a
                                    r

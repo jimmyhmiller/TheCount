@@ -8,7 +8,7 @@
 
 ;;; One parsed .gitignore line.
 (defstruct IgnoreRule
-  [(pat (slice u8))
+  [(pat String)
    (negated bool)
    (dir-only bool)
    (anchored bool)  ; pattern contains '/', match against dir-relative path
@@ -16,11 +16,11 @@
 
 ;;; The rules of one .gitignore, tied to the directory that holds it.
 (defstruct IgnoreCtx
-  [(base (slice u8))  ; dir prefix rules are relative to ("" = walk root)
+  [(base String)  ; dir prefix rules are relative to ("" = walk root)
    (rules (ptr (arraylist/ArrayList IgnoreRule)))])
 
 ;;; Glob match over bytes: * (within segment), ? (single non-/), ** (across /).
-(defn glob-rec [(pat (slice u8)) (s (slice u8)) (pi i64) (si i64)] (-> bool)
+(defn glob-rec [(pat String) (s String) (pi i64) (si i64)] (-> bool)
   (let [pl (len pat)
         sl (len s)]
     (if (= pi pl)
@@ -68,11 +68,11 @@
                       (glob-rec pat s (+ pi 1) (+ si 1))
                       false))))))
 
-(defn glob-match [(pat (slice u8)) (s (slice u8))] (-> bool)
+(defn glob-match [(pat String) (s String)] (-> bool)
   (glob-rec pat s 0 0))
 
 ;;; Parse one .gitignore's content into rules (in file order).
-(defn parse-ignore [(a (dyn alloc/Allocator)) (src (slice u8))]
+(defn parse-ignore [(a (dyn alloc/Allocator)) (src String)]
   (-> (ptr (arraylist/ArrayList IgnoreRule)))
   (let [rules (util/new-list a IgnoreRule)
         lines (str/split a src "\n")]
@@ -84,20 +84,20 @@
                 (mut neg) false]
             (when (= (cast i64 (get p 0)) #\u21)  ; '!'
               (set! (mut neg) true)
-              (set! (mut p) (slice/subslice p 1 (len p)))
+              (set! (mut p) (String::sub p 1 (len p)))
               0)
             (let [(mut dir-only) false]
               (let [pn (len p)]
                 (when (and (> pn 0) (= (cast i64 (get p (- pn 1))) #\/))
                   (set! (mut dir-only) true)
-                  (set! (mut p) (slice/subslice p 0 (- pn 1)))
+                  (set! (mut p) (String::sub p 0 (- pn 1)))
                   0))
               ;; leading slash anchors; inner slash also anchors
               (let [(mut anchored) false]
                 (when (and (> (len p) 0)
                            (= (cast i64 (get p 0)) #\/))
                   (set! (mut anchored) true)
-                  (set! (mut p) (slice/subslice p 1 (len p)))
+                  (set! (mut p) (String::sub p 1 (len p)))
                   0)
                 (let [pn2 (len p)]
                   (for [j 0 pn2]
@@ -124,8 +124,8 @@
 ;;; Load dir/`file` (gitignore syntax) into an IgnoreCtx; rules list is empty
 ;;; when absent.
 (defn load-ignore-ctx [(a (dyn alloc/Allocator))
-                       (dir (slice u8))
-                       (file (slice u8))] (-> IgnoreCtx)
+                       (dir String)
+                       (file String)] (-> IgnoreCtx)
   (let [path
           (if (= (len dir) 0)
               file
@@ -140,11 +140,11 @@
     (try (let [src
                  (try-or! (fs/read-file a path)
                           (set! (.rules (mut ctx)) (util/new-list a IgnoreRule)))]
-           (set! (.rules (mut ctx)) (parse-ignore a src))))
+           (set! (.rules (mut ctx)) (parse-ignore a (cast String src)))))
     ctx))
 
-(defn basename-of [(path (slice u8))] (-> (slice u8))
-  (slice/subslice path
+(defn basename-of [(path String)] (-> String)
+  (String::sub path
                   (+ (util/bytes-last-index-of path (cast u8 #\/)) 1)
                   (len path)))
 
@@ -152,8 +152,8 @@
 ;;; Rules apply outermost-first, in file order; the LAST matching rule wins,
 ;;; which is exactly git's negation semantics for the subset we support.
 (defn ignored? [(ctxs (ptr (arraylist/ArrayList IgnoreCtx)))
-                (path (slice u8))
-                (name (slice u8))
+                (path String)
+                (name String)
                 (is-dir bool)] (-> bool)
   (let [nc (len (load ctxs))
         (mut ign) false]
@@ -161,7 +161,7 @@
       (let [ctx (index (data (slice (load ctxs))) c)
             base (.base ctx)
             bl (len base)
-            rel (if (= bl 0) path (slice/subslice path (+ bl 1) (len path)))
+            rel (if (= bl 0) path (String::sub path (+ bl 1) (len path)))
             rules (load (field ctx rules))
             nr (len (load rules))]
         (for [ri 0 nr]

@@ -180,16 +180,16 @@
     (assert (= (dir-row-key a "" 0 1) "."))))
 
 (defn roots3 [(a (dyn alloc/Allocator))
-              (x (slice u8))
-              (y (slice u8))
-              (z (slice u8))] (-> (ptr (arraylist/ArrayList (slice u8))))
+              (x String)
+              (y String)
+              (z String)] (-> (ptr (arraylist/ArrayList (slice u8))))
   (let [l
           (alloc/box! a
                       (arraylist/ArrayList (slice u8))
                       (arraylist/ArrayList::new [(slice u8)] a))]
-    (push! l x)
-    (push! l y)
-    (push! l z)
+    (push! l (cast (slice u8) x))
+    (push! l (cast (slice u8) y))
+    (push! l (cast (slice u8) z))
     l))
 
 (deftest dir-base-len-longest-component-match
@@ -205,7 +205,7 @@
   (let [a (alloc/malloc-allocator)
         w (walk-roots-of a (roots3 a "." "src" "vendor"))]
     (assert-eq (len (get (load w) 0)) 0)
-    (assert (= (get (load w) 1) "src"))
+    (assert (= (cast String (get (load w) 1)) "src"))
     (assert-eq (dir-base-len w "anything/here") 0)))
 
 (deftest fortran-2008-extension

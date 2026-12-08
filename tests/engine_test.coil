@@ -38,7 +38,8 @@
     (let [rb (rb-new a)
           size (read-fd-into! a rb (load (index (mut fds) 0)))]
       (assert-eq size 6)
-      (assert (= (slice::new (load (field rb p)) size) "abcdef")))))
+      (assert (= (cast String (slice::new (load (field rb p)) size))
+                 "abcdef")))))
 
 (deftest unknown-dirent-type-resolved
   (let [dfd (os/open c"." 0)]
@@ -111,9 +112,9 @@
           (alloc/box! a
                       (arraylist/ArrayList (slice u8))
                       (arraylist/ArrayList::new [(slice u8)] a))]
-    (push! roots ".")
+    (push! roots (cast (slice u8) "."))
     (new-agg a
-             (alloc/box! a hashmap/KeyOps (load (str/keyops)))
+             (alloc/box! a (hashmap/KeyOps (slice u8)) (load (str/keyops)))
              (registry/reg-count r)
              true
              true
@@ -122,8 +123,8 @@
              true)))
 
 (defn find-row [(rows (ptr (arraylist/ArrayList Row)))
-                (label (slice u8))
-                (sub (slice u8))] (-> (ptr Row))
+                (label String)
+                (sub String)] (-> (ptr Row))
   (let [(mut hit) (cast (ptr Row) 0)]
     (for [i 0 (len (load rows))]
       (let [rp (index (data (slice (load rows))) i)]

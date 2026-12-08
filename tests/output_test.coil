@@ -16,7 +16,7 @@
     (set! (index raw 1) (: 169 u8))
     (set! (index raw 2) (: 255 u8))
     (set! (index raw 3) (: 10 u8))
-    (push-json-string! (mut out) (slice::new raw 4))
+    (push-json-string! (mut out) (cast String (slice::new raw 4)))
     (assert (= (str out) "\"é\\udcff\\n\""))))
 
 (deftest json-rejects-overlong-utf8
@@ -24,10 +24,10 @@
         raw (must-alloc [u8] a 2)]
     (set! (index raw 0) (: 192 u8))
     (set! (index raw 1) (: 128 u8))
-    (assert-eq (utf8-width (slice::new raw 2) 0) 0)))
+    (assert-eq (utf8-width (cast String (slice::new raw 2)) 0) 0)))
 
-(defn dir-row [(dir (slice u8))
-               (lang (slice u8))
+(defn dir-row [(dir String)
+               (lang String)
                (files i64)
                (code i64)
                (dir-code i64)] (-> Row)
